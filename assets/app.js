@@ -933,7 +933,7 @@
     const list = state.records.filter((r) => {
       if (exchange !== "全部" && r.exchange !== exchange) return false;
       if (board !== "全部" && r.board !== board) return false;
-      if (stage === "在审汇总") {
+      if (stage === "在审汇总" || stage === "仅看在审" || stage === "在审") {
         if (!r.is_active) return false;
       } else if (stage !== "全部" && r.stage !== stage) {
         return false;
@@ -942,6 +942,7 @@
       if (kw) {
         const inspList = getInspectionForCompany(r.company);
         const inspText = inspList.length ? `现场检查 ${inspList.map((x) => x.batch || "").join(" ")}` : "";
+        const normSponsors = (r.sponsors || []).map(normalizeBrokerName);
         const hay = [
           r.company,
           r.industry,
@@ -949,6 +950,7 @@
           r.exchange,
           r.board,
           inspText,
+          ...normSponsors,
           ...(r.sponsors || []),
           ...(r.law_firms || []),
           ...(r.accounting_firms || []),
@@ -3825,7 +3827,7 @@
       else if (q.includes("已受理") || q.includes("受理")) stage = "受理";
       else if (q.includes("中止")) stage = "中止";
       else if (q.includes("终止") || q.includes("撤回")) stage = "终止";
-      else if (q.includes("在审") || q.includes("排队")) stage = "仅看在审";
+      else if (q.includes("在审") || q.includes("排队")) stage = "在审汇总";
 
       const allProvs = Array.from(new Set(state.records.map((r) => r.province).filter((p) => p && p !== "—")));
       for (const p of allProvs) {
@@ -3863,7 +3865,7 @@
       const matched = all.filter((r) => {
         if (intent.exchange !== "全部" && r.exchange !== intent.exchange) return false;
         if (intent.board !== "全部" && r.board !== intent.board) return false;
-        if (intent.stage === "仅看在审") {
+        if (intent.stage === "在审汇总" || intent.stage === "仅看在审" || intent.stage === "在审") {
           if (!r.is_active) return false;
         } else if (intent.stage !== "全部" && r.stage !== intent.stage) {
           return false;
@@ -3966,7 +3968,11 @@
         await switchSubTab("审核动态");
         if (spec.exchange) state.filters.exchange = spec.exchange;
         if (spec.board) state.filters.board = spec.board;
-        if (spec.stage) state.filters.stage = spec.stage;
+        if (spec.stage) {
+          const st = ["在审", "仅看在审", "排队", "在审汇总"].includes(spec.stage) ? "在审汇总" : spec.stage;
+          const validStages = new Set(["全部", "在审汇总", "受理", "问询", "上市委", "提交注册", "注册同意", "中止", "终止"]);
+          state.filters.stage = validStages.has(st) ? st : "全部";
+        }
         if (spec.province) state.filters.province = spec.province;
         if (spec.keyword !== undefined) state.filters.keyword = spec.keyword;
         state.filters.page = 1;
@@ -4057,7 +4063,7 @@
         "严格约束：所有数量、比例、机构名称只能依据下方【实时看板上下文】作答，严禁编造具体公司名称或统计数字。",
         "当用户希望查找/筛选/列出符合特定条件（交易所、板块、审核阶段、省份、保荐机构、关键词或港股IPO）的项目时，请在回答最末尾附加一行结构化筛选标记，格式严格如下：",
         '[[FILTER:{"tab":"审核动态","exchange":"全部","board":"科创板","stage":"问询","province":"全部","keyword":"中信建投"}]]',
-        "其中 stage 可选值：全部、仅看在审、受理、问询、上市委、提交注册、注册同意、中止、终止；board 可选：全部、沪主板、科创板、深主板、创业板、北证；exchange 可选：全部、上交所、深交所、北交所。",
+        "其中 stage 可选值：全部、在审汇总、受理、问询、上市委、提交注册、注册同意、中止、终止；board 可选：全部、沪主板、科创板、深主板、创业板、北证；exchange 可选：全部、上交所、深交所、北交所。",
         "\n【实时看板上下文】\n" + ctxData,
       ].join("\n");
 
