@@ -3799,7 +3799,95 @@
         .join("，");
     };
 
-    const buildAiContext = () => {
+    const parseQueryIntent = (queryText) => {
+      const q = String(queryText || "").trim();
+      if (!q) return null;
+      let exchange = "";
+      let board = "";
+      let stage = "";
+      let province = "";
+      const kwParts = [];
+
+      if (q.includes("上交所") || q.includes("上海证券交易所")) exchange = "上交所";
+      else if (q.includes("深交所") || q.includes("深圳证券交易所")) exchange = "深交所";
+      else if (q.includes("北交所") || q.includes("北京证券交易所")) exchange = "北交所";
+
+      if (q.includes("科创板")) board = "科创板";
+      else if (q.includes("创业板")) board = "创业板";
+      else if (q.includes("沪主板")) board = "沪主板";
+      else if (q.includes("深主板")) board = "深主板";
+      else if (q.includes("北证")) board = "北证";
+
+      if (q.includes("问询")) stage = "问询";
+      else if (q.includes("上市委")) stage = "上市委";
+      else if (q.includes("提交注册")) stage = "提交注册";
+      else if (q.includes("注册同意") || q.includes("注册生效")) stage = "注册同意";
+      else if (q.includes("已受理") || q.includes("受理")) stage = "受理";
+      else if (q.includes("中止")) stage = "中止";
+      else if (q.includes("终止") || q.includes("撤回")) stage = "终止";
+      else if (q.includes("在审") || q.includes("排队")) stage = "仅看在审";
+
+      const allProvs = Array.from(new Set(state.records.map((r) => r.province).filter((p) => p && p !== "—")));
+      for (const p of allProvs) {
+        if (q.includes(p)) { province = p; break; }
+      }
+
+      // 匹配提问中提及的券商名称（优先匹配完整/长名称）
+      const knownBrokers = Array.from(new Set([
+        ...Object.keys(BROKER_ALIAS_MAP),
+        ...Object.values(BROKER_ALIAS_MAP),
+      ])).sort((a, b) => b.length - a.length);
+      for (const b of knownBrokers) {
+        if (b.length >= 3 && q.includes(b)) {
+          kwParts.push(BROKER_ALIAS_MAP[b] || b);
+          break;
+        }
+      }
+
+      const hasCond = Boolean(exchange || board || stage || province || kwParts.length);
+      if (!hasCond) return null;
+      return {
+        exchange: exchange || "全部",
+        board: board || "全部",
+        stage: stage || "全部",
+        province: province || "全部",
+        keyword: kwParts.join(" "),
+      };
+    };
+
+    const runLocalPreSearch = (queryText) => {
+      const intent = parseQueryIntent(queryText);
+      const all = state.records.length ? state.records : state.activeRecords;
+      if (!intent || !all.length) return "";
+      const kw = (intent.keyword || "").toLowerCase();
+      const matched = all.filter((r) => {
+        if (intent.exchange !== "全部" && r.exchange !== intent.exchange) return false;
+        if (intent.board !== "全部" && r.board !== intent.board) return false;
+        if (intent.stage === "仅看在审") {
+          if (!r.is_active) return false;
+        } else if (intent.stage !== "全部" && r.stage !== intent.stage) {
+          return false;
+        }
+        if (intent.province !== "全部" && r.province !== intent.province) return false;
+        if (kw) {
+          const hay = `${r.company} ${r.industry} ${r.province} ${(r.sponsors || []).map(normalizeBrokerName).join(" ")} ${(r.sponsors || []).join(" ")} ${(r.law_firms || []).join(" ")} ${(r.accounting_firms || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+      const sampleStr = matched
+        .slice(0, 20)
+        .map((x, i) => `${i + 1}. ${x.company}（${x.exchange}/${x.board}/${x.raw_status || x.stage}/${x.province}/${normalizeBrokerName((x.sponsors || []).join("、"))}/更新:${x.update_date || "—"}）`)
+        .join("\n");
+      return [
+        `\n【针对用户当前提问的本地精确检索结果（共匹配 ${matched.length} 家）】`,
+        `检索条件：exchange=${intent.exchange}, board=${intent.board}, stage=${intent.stage}, province=${intent.province}, keyword=${intent.keyword || "无"}`,
+        matched.length ? `匹配企业明细（前${Math.min(20, matched.length)}条）：\n${sampleStr}` : "（未匹配到任何符合条件的企业）",
+        `请直接以上述【本地精确检索结果】为准回答用户（严禁从其他未匹配样本中挑选企业名称），并在末尾附上对应的 [[FILTER:${JSON.stringify({ tab: "审核动态", ...intent })}]]。`,
+      ].join("\n");
+    };
+
+    const buildAiContext = (userQuery = "") => {
       if (state.currentDetailRec && !$("view-detail").classList.contains("hidden")) {
         const r = state.currentDetailRec;
         const insp = getInspectionForCompany(r.company);
@@ -3851,6 +3939,7 @@
       const sourceList = state.records.length ? getFilteredRecords() : state.activeRecords;
       const totalAll = state.records.length || state.activeRecords.length;
       ctxBar.textContent = `📌 当前上下文：A股IPO ${state.activeTab}（匹配 ${sourceList.length} / 库内 ${totalAll} 家）`;
+      const preSearchBlock = userQuery ? runLocalPreSearch(userQuery) : "";
       return [
         `当前视图：${state.activeTab}，库内 ${totalAll} 家，当前筛选结果 ${sourceList.length} 家。`,
         `交易所分布：${countBy(sourceList, (x) => x.exchange)}`,
@@ -3858,7 +3947,7 @@
         `审核阶段分布：${countBy(sourceList, (x) => x.stage)}`,
         `注册地Top省份：${countBy(sourceList, (x) => x.province)}`,
         `保荐机构Top：${countBy(sourceList, (x) => normalizeBrokerName((x.sponsors || []).join("、")))}`,
-        `最新样本(前10条)：${sourceList.slice(0, 10).map((x) => `${x.company}[${x.board}/${x.raw_status || x.stage}/${(x.sponsors || [])[0] || "—"}]`).join("；")}`,
+        preSearchBlock || `最新样本(前10条)：${sourceList.slice(0, 10).map((x) => `${x.company}[${x.board}/${x.raw_status || x.stage}/${(x.sponsors || [])[0] || "—"}]`).join("；")}`,
       ].join("\n");
     };
 
@@ -3962,7 +4051,7 @@
       isBusy = true;
       sendBtn.disabled = true;
 
-      const ctxData = buildAiContext();
+      const ctxData = buildAiContext(text);
       const systemPrompt = [
         "你是「IPO 智览」专业投行与资本市场研究助手，基于真实实时看板数据用简体中文回答。",
         "严格约束：所有数量、比例、机构名称只能依据下方【实时看板上下文】作答，严禁编造具体公司名称或统计数字。",
