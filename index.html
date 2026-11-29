@@ -19,7 +19,7 @@
   </script>
   <title>IPO 智览 · 首发上市全景看板</title>
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
-  <link rel="stylesheet" href="./assets/styles.css?v=20261129c" />
+  <link rel="stylesheet" href="./assets/styles.css?v=20261129d" />
   <script>
     (function () {
       if (window.location.protocol === "file:") return;
@@ -1141,21 +1141,20 @@
     </div>
 
     <div class="ai-quick-prompts">
-      <button class="ai-quick-chip" type="button" data-prompt="请基于当前页面数据生成一份简明扼要的统计简报（含总量、板块结构、阶段分布及头部机构特征）。">📊 统计简报</button>
-      <button class="ai-quick-chip" type="button" data-prompt="帮我查找科创板由中信建投保荐且当前处于已问询状态的IPO项目，并给出筛选指令。">🔍 AI 查找示例</button>
-      <button class="ai-quick-chip" type="button" data-prompt="请分析当前在审项目的排队结构、撤否风险及现场检查/监管关注要点。">⚖️ 风险与结构分析</button>
-      <button class="ai-quick-chip" type="button" data-prompt="请统计并点评当前列表中的头部保荐机构储备格局与集中度。">🏢 保荐机构简析</button>
+      <button class="ai-quick-chip" type="button" data-prompt="找科创板中信建投保荐的已问询企业">🔍 科创板中信建投已问询</button>
+      <button class="ai-quick-chip" type="button" data-prompt="找中金公司保荐的在审企业">🔍 中金公司保荐在审企业</button>
+      <button class="ai-quick-chip" type="button" data-prompt="找注册地在浙江的北交所已问询企业">🔍 浙江北交所已问询</button>
     </div>
 
     <div id="ai-messages" class="ai-messages"></div>
 
     <div class="ai-input-shell">
-      <textarea id="ai-input" class="ai-input" rows="2" placeholder="输入自然语言查找条件、项目分析或简报需求（Enter 发送，Shift+Enter 换行）..."></textarea>
-      <button id="ai-send-btn" class="action-btn primary ai-send-btn" type="button">发送</button>
+      <textarea id="ai-input" class="ai-input" rows="2" placeholder="输入查询条件，如“科创板中信建投已问询”（Enter 查询，Shift+Enter 换行）..."></textarea>
+      <button id="ai-send-btn" class="action-btn primary ai-send-btn" type="button">查询</button>
     </div>
   </aside>
 
   <!-- 主应用逻辑（按路由按需懒加载 JSON 数据与 ECharts，加速首屏） -->
-  <script defer src="./assets/app.js?v=20261129c"></script>
+  <script defer src="./assets/app.js?v=20261129d"></script>
 </body>
 </html>

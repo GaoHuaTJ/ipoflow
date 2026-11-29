@@ -3775,7 +3775,7 @@
     }
   }
 
-  // ==================== AI 模式助手（智谱 GLM-4-Flash 免费版） ====================
+  // ==================== AI 模式（精准查询版 · 智谱 GLM-4-Flash 辅助语义解析） ====================
   function initAiAssistant() {
     const drawer = $("ai-drawer");
     const backdrop = $("ai-drawer-backdrop");
@@ -3785,21 +3785,7 @@
     const ctxBar = $("ai-context-bar");
     if (!drawer || !msgBox) return;
 
-    let chatHistory = [];
     let isBusy = false;
-
-    const countBy = (arr, fn) => {
-      const m = {};
-      for (const item of arr) {
-        const k = fn(item) || "其他";
-        m[k] = (m[k] || 0) + 1;
-      }
-      return Object.entries(m)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([k, v]) => `${k}:${v}`)
-        .join("，");
-    };
 
     const parseQueryIntent = (queryText) => {
       const q = String(queryText || "").trim();
@@ -3834,7 +3820,6 @@
         if (q.includes(p)) { province = p; break; }
       }
 
-      // 匹配提问中提及的券商名称（优先匹配完整/长名称）
       const knownBrokers = Array.from(new Set([
         ...Object.keys(BROKER_ALIAS_MAP),
         ...Object.values(BROKER_ALIAS_MAP),
@@ -3857,158 +3842,68 @@
       };
     };
 
-    const runLocalPreSearch = (queryText) => {
-      const intent = parseQueryIntent(queryText);
+    const filterRecordsByIntent = (intent) => {
       const all = state.records.length ? state.records : state.activeRecords;
-      if (!intent || !all.length) return "";
-      const kw = (intent.keyword || "").toLowerCase();
-      const matched = all.filter((r) => {
+      if (!intent || !all.length) return [];
+      const kw = (intent.keyword || "").trim().toLowerCase();
+      return all.filter((r) => {
         if (intent.exchange !== "全部" && r.exchange !== intent.exchange) return false;
         if (intent.board !== "全部" && r.board !== intent.board) return false;
-        if (intent.stage === "在审汇总" || intent.stage === "仅看在审" || intent.stage === "在审") {
+        if (intent.stage === "在审汇总") {
           if (!r.is_active) return false;
         } else if (intent.stage !== "全部" && r.stage !== intent.stage) {
           return false;
         }
         if (intent.province !== "全部" && r.province !== intent.province) return false;
         if (kw) {
-          const hay = `${r.company} ${r.industry} ${r.province} ${(r.sponsors || []).map(normalizeBrokerName).join(" ")} ${(r.sponsors || []).join(" ")} ${(r.law_firms || []).join(" ")} ${(r.accounting_firms || []).join(" ")}`.toLowerCase();
+          const normSponsors = (r.sponsors || []).map(normalizeBrokerName);
+          const hay = [
+            r.company,
+            r.industry,
+            r.province,
+            r.exchange,
+            r.board,
+            ...normSponsors,
+            ...(r.sponsors || []),
+            ...(r.law_firms || []),
+            ...(r.accounting_firms || []),
+          ]
+            .join(" ")
+            .toLowerCase();
           if (!hay.includes(kw)) return false;
         }
         return true;
       });
-      const sampleStr = matched
-        .slice(0, 20)
-        .map((x, i) => `${i + 1}. ${x.company}（${x.exchange}/${x.board}/${x.raw_status || x.stage}/${x.province}/${normalizeBrokerName((x.sponsors || []).join("、"))}/更新:${x.update_date || "—"}）`)
-        .join("\n");
-      return [
-        `\n【针对用户当前提问的本地精确检索结果（共匹配 ${matched.length} 家）】`,
-        `检索条件：exchange=${intent.exchange}, board=${intent.board}, stage=${intent.stage}, province=${intent.province}, keyword=${intent.keyword || "无"}`,
-        matched.length ? `匹配企业明细（前${Math.min(20, matched.length)}条）：\n${sampleStr}` : "（未匹配到任何符合条件的企业）",
-        `请直接以上述【本地精确检索结果】为准回答用户（严禁从其他未匹配样本中挑选企业名称），并在末尾附上对应的 [[FILTER:${JSON.stringify({ tab: "审核动态", ...intent })}]]。`,
-      ].join("\n");
     };
 
-    const buildAiContext = (userQuery = "") => {
-      if (state.currentDetailRec && !$("view-detail").classList.contains("hidden")) {
-        const r = state.currentDetailRec;
-        const insp = getInspectionForCompany(r.company);
-        const regs = getRegulatoryForCompany(r.company);
-        ctxBar.textContent = `📌 当前上下文：项目详情 · ${r.company}`;
-        return [
-          `当前正在查看项目详情：${r.company}（${r.exchange} · ${r.board}，当前状态：${r.raw_status || r.stage}）`,
-          `行业：${r.industry || "—"}；注册地：${r.province || "—"}；保荐机构：${(r.sponsors || []).join("、") || "—"}`,
-          `律师：${(r.law_firms || []).join("、") || "—"}；会计师：${(r.accounting_firms || []).join("、") || "—"}`,
-          `受理日期：${r.accept_date || "—"}；更新日期：${r.update_date || "—"}`,
-          insp ? `现场检查记录：${insp.batch || "抽中"}（${insp.draw_date || ""}）` : "现场检查记录：无",
-          regs.length ? `监管措施记录：${regs.length}条（最新：${regs[0].title}）` : "监管措施记录：无",
-        ].join("\n");
-      }
-
-      if (state.activeTab === "港股IPO" && state.hkRecords.length) {
-        const list = getFilteredHk();
-        ctxBar.textContent = `📌 当前上下文：港股IPO（匹配 ${list.length} / 总计 ${state.hkRecords.length} 家）`;
-        return [
-          `当前视图：港股IPO，总库 ${state.hkRecords.length} 家，当前筛选匹配 ${list.length} 家。`,
-          `上市架构分布：${countBy(list, (x) => x.structure)}`,
-          `港交所状态分布：${countBy(list, (x) => x.hkex_status)}`,
-          `证监会备案分布：${countBy(list, (x) => x.csrc_status)}`,
-          `前8条样本：${list.slice(0, 8).map((x) => `${x.company}(${x.structure}/${x.hkex_status}/${x.csrc_status})`).join("；")}`,
-        ].join("\n");
-      }
-
-      if (state.activeTab === "现场检查" && state.inspectionRecords.length) {
-        const list = getFilteredInspection();
-        ctxBar.textContent = `📌 当前上下文：现场检查（匹配 ${list.length} / 总计 ${state.inspectionRecords.length} 家）`;
-        return [
-          `当前视图：现场检查，总计 ${state.inspectionRecords.length} 家，当前筛选 ${list.length} 家。`,
-          `板块分布：${countBy(list, (x) => x.board)}`,
-          `状态分布：${countBy(list, (x) => x.stage)}`,
-          `保荐机构Top：${countBy(list, (x) => normalizeBrokerName((x.sponsors || []).join("、") || x.sponsor))}`,
-        ].join("\n");
-      }
-
-      if (state.activeTab === "监管措施" && state.regulatoryRecords.length) {
-        const list = getFilteredRegulatory();
-        ctxBar.textContent = `📌 当前上下文：监管措施（匹配 ${list.length} / 总计 ${state.regulatoryRecords.length} 条）`;
-        return [
-          `当前视图：监管措施，总计 ${state.regulatoryRecords.length} 条，当前筛选 ${list.length} 条。`,
-          `监管机构：${countBy(list, (x) => x.regulator)}；处罚类别：${countBy(list, (x) => x.category)}`,
-          `涉及审核状态：${countBy(list, (x) => x.stage)}`,
-        ].join("\n");
-      }
-
-      const sourceList = state.records.length ? getFilteredRecords() : state.activeRecords;
+    const updateContextBar = () => {
       const totalAll = state.records.length || state.activeRecords.length;
-      ctxBar.textContent = `📌 当前上下文：A股IPO ${state.activeTab}（匹配 ${sourceList.length} / 库内 ${totalAll} 家）`;
-      const preSearchBlock = userQuery ? runLocalPreSearch(userQuery) : "";
-      return [
-        `当前视图：${state.activeTab}，库内 ${totalAll} 家，当前筛选结果 ${sourceList.length} 家。`,
-        `交易所分布：${countBy(sourceList, (x) => x.exchange)}`,
-        `板块分布：${countBy(sourceList, (x) => x.board)}`,
-        `审核阶段分布：${countBy(sourceList, (x) => x.stage)}`,
-        `注册地Top省份：${countBy(sourceList, (x) => x.province)}`,
-        `保荐机构Top：${countBy(sourceList, (x) => normalizeBrokerName((x.sponsors || []).join("、")))}`,
-        preSearchBlock || `最新样本(前10条)：${sourceList.slice(0, 10).map((x) => `${x.company}[${x.board}/${x.raw_status || x.stage}/${(x.sponsors || [])[0] || "—"}]`).join("；")}`,
-      ].join("\n");
+      if (ctxBar) ctxBar.textContent = `📌 当前数据源：A股 IPO 审核动态（全库 ${totalAll.toLocaleString()} 家）`;
     };
 
     const applyAiFilter = async (spec) => {
       if (!spec || typeof spec !== "object") return;
-      const tab = spec.tab || "审核动态";
-      if (tab === "港股IPO") {
-        if (spec.structure) state.hkFilters.structure = spec.structure;
-        if (spec.hkexStatus) state.hkFilters.hkexStatus = spec.hkexStatus;
-        if (spec.csrcStatus) state.hkFilters.csrcStatus = spec.csrcStatus;
-        if (spec.keyword !== undefined) state.hkFilters.keyword = spec.keyword;
-        state.hkFilters.page = 1;
-        await switchSubTab("港股IPO");
-        renderHkTable();
-      } else {
-        await switchSubTab("审核动态");
-        if (spec.exchange) state.filters.exchange = spec.exchange;
-        if (spec.board) state.filters.board = spec.board;
-        if (spec.stage) {
-          const st = ["在审", "仅看在审", "排队", "在审汇总"].includes(spec.stage) ? "在审汇总" : spec.stage;
-          const validStages = new Set(["全部", "在审汇总", "受理", "问询", "上市委", "提交注册", "注册同意", "中止", "终止"]);
-          state.filters.stage = validStages.has(st) ? st : "全部";
-        }
-        if (spec.province) state.filters.province = spec.province;
-        if (spec.keyword !== undefined) state.filters.keyword = spec.keyword;
-        state.filters.page = 1;
-        syncDynamicsFilterUI();
-        renderDynamicsTable();
-      }
+      await switchSubTab("审核动态");
+      state.filters.exchange = spec.exchange || "全部";
+      state.filters.board = spec.board || "全部";
+      const st = ["在审", "仅看在审", "排队", "在审汇总"].includes(spec.stage) ? "在审汇总" : (spec.stage || "全部");
+      const validStages = new Set(["全部", "在审汇总", "受理", "问询", "上市委", "提交注册", "注册同意", "中止", "终止"]);
+      state.filters.stage = validStages.has(st) ? st : "全部";
+      state.filters.province = spec.province || "全部";
+      state.filters.keyword = spec.keyword || "";
+      state.filters.page = 1;
+      syncDynamicsFilterUI();
+      renderDynamicsTable();
       closeDrawer();
     };
 
-    const renderAiMarkdown = (rawText) => {
-      let filterSpec = null;
-      const cleanText = String(rawText || "").replace(/\[\[FILTER:(\{.*?\})\]\]/g, (_, jsonStr) => {
-        try {
-          filterSpec = JSON.parse(jsonStr);
-        } catch (_) {}
-        return "";
-      }).trim();
-
-      let html = escapeHtml(cleanText)
-        .replace(/`([^`]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-        .replace(/^###\s+(.+)$/gm, "<div style='font-weight:700;margin:8px 0 4px;color:#111827;'>$1</div>")
-        .replace(/^[-*]\s+(.+)$/gm, "<li>$1</li>");
-      html = html.replace(/(<li>[\s\S]*?<\/li>)/g, "<ul>$1</ul>").replace(/<\/ul>\s*<ul>/g, "");
-      html = html.replace(/\n/g, "<br>");
-      return { html, filterSpec };
-    };
-
-    const appendMsg = (role, text, isHtml = false) => {
+    const appendMsg = (role, htmlContent, filterSpec = null) => {
       const div = document.createElement("div");
       div.className = `ai-msg ai-msg-${role}`;
-      if (isHtml) {
-        div.innerHTML = text;
-      } else if (role === "assistant") {
-        const { html, filterSpec } = renderAiMarkdown(text);
-        div.innerHTML = html;
+      if (role === "user") {
+        div.textContent = htmlContent;
+      } else {
+        div.innerHTML = htmlContent;
         if (filterSpec) {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -4017,8 +3912,6 @@
           btn.addEventListener("click", () => applyAiFilter(filterSpec));
           div.appendChild(btn);
         }
-      } else {
-        div.textContent = text;
       }
       msgBox.appendChild(div);
       msgBox.scrollTop = msgBox.scrollHeight;
@@ -4029,12 +3922,12 @@
       if (msgBox.children.length > 0) return;
       appendMsg(
         "assistant",
-        "你好！我是基于 **智谱 GLM-4-Flash（免费版）** 的 IPO 智览 AI 助手。你可以直接向我提问：\n- **AI 查找**：如「找科创板中信建投保荐的已问询企业」\n- **AI 分析**：如「分析当前排队结构与现场检查撤回风险」\n- **AI 统计简报**：点击上方快捷指令一键生成专业简报"
+        "你好！我是 <b>IPO 智览精确查询助手</b>（基于真实库数据 + GLM-4-Flash 语义解析）。<br>请直接输入查询条件（如交易所、板块、审核阶段、省份、保荐机构或企业关键词），例如：<ul><li><code>找科创板中信建投保荐的已问询企业</code></li><li><code>找中金公司保荐的在审企业</code></li><li><code>找注册地在浙江的北交所已问询企业</code></li></ul>"
       );
     };
 
     const openDrawer = () => {
-      buildAiContext();
+      updateContextBar();
       showWelcome();
       backdrop.classList.remove("hidden");
       drawer.classList.remove("hidden");
@@ -4046,6 +3939,49 @@
       drawer.classList.add("hidden");
     };
 
+    const parseIntentWithAi = async (queryText) => {
+      const sys = [
+        "你是 IPO 查询条件解析器，只能把用户提问转换为严格 JSON 对象，不要输出任何额外说明或公司名称。",
+        '输出格式：{"supported":true,"exchange":"全部","board":"全部","stage":"全部","province":"全部","keyword":""}',
+        "可选值：",
+        "- exchange: 全部 | 上交所 | 深交所 | 北交所",
+        "- board: 全部 | 沪主板 | 科创板 | 深主板 | 创业板 | 北证",
+        "- stage: 全部 | 在审汇总 | 受理 | 问询 | 上市委 | 提交注册 | 注册同意 | 中止 | 终止",
+        "- province: 全部 或 具体省市名（如 北京、上海、浙江、广东、江苏 等）",
+        "- keyword: 保荐机构简称、律师事务所、会计师事务所或企业/行业关键词",
+        '如果用户问题不是查询企业列表，或包含当前库无法查询的条件（如财务指标/营收/市值/股价等），返回 {"supported":false}。',
+      ].join("\n");
+
+      const resp = await fetch("/api/ai-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [
+            { role: "system", content: sys },
+            { role: "user", content: queryText },
+          ],
+        }),
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (!data || !data.ok || !data.reply) return null;
+      const m = String(data.reply).match(/\{[\s\S]*\}/);
+      if (!m) return null;
+      try {
+        const parsed = JSON.parse(m[0]);
+        if (!parsed.supported) return { unsupported: true };
+        return {
+          exchange: parsed.exchange || "全部",
+          board: parsed.board || "全部",
+          stage: parsed.stage || "全部",
+          province: parsed.province || "全部",
+          keyword: parsed.keyword || "",
+        };
+      } catch (_) {
+        return null;
+      }
+    };
+
     const sendMessage = async (customText) => {
       if (isBusy) return;
       const text = (customText !== undefined ? customText : inputEl.value).trim();
@@ -4053,43 +3989,55 @@
       if (customText === undefined) inputEl.value = "";
 
       appendMsg("user", text);
-      const loadingEl = appendMsg("assistant", "正在连接 GLM-4-Flash 思考分析中...", true);
+      const loadingEl = appendMsg("assistant", "正在精确检索中...");
       isBusy = true;
       sendBtn.disabled = true;
 
-      const ctxData = buildAiContext(text);
-      const systemPrompt = [
-        "你是「IPO 智览」专业投行与资本市场研究助手，基于真实实时看板数据用简体中文回答。",
-        "严格约束：所有数量、比例、机构名称只能依据下方【实时看板上下文】作答，严禁编造具体公司名称或统计数字。",
-        "当用户希望查找/筛选/列出符合特定条件（交易所、板块、审核阶段、省份、保荐机构、关键词或港股IPO）的项目时，请在回答最末尾附加一行结构化筛选标记，格式严格如下：",
-        '[[FILTER:{"tab":"审核动态","exchange":"全部","board":"科创板","stage":"问询","province":"全部","keyword":"中信建投"}]]',
-        "其中 stage 可选值：全部、在审汇总、受理、问询、上市委、提交注册、注册同意、中止、终止；board 可选：全部、沪主板、科创板、深主板、创业板、北证；exchange 可选：全部、上交所、深交所、北交所。",
-        "\n【实时看板上下文】\n" + ctxData,
-      ].join("\n");
-
-      chatHistory.push({ role: "user", content: text });
-      const apiMessages = [{ role: "system", content: systemPrompt }, ...chatHistory.slice(-8)];
-
       try {
-        const resp = await fetch("/api/ai-chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: apiMessages }),
-        });
-        const data = await resp.json();
+        if (!state.loaded.ipo) await ensureDataset("ipo");
+
+        let intent = parseQueryIntent(text);
+        if (!intent) {
+          const aiIntent = await parseIntentWithAi(text);
+          if (!aiIntent || aiIntent.unsupported) {
+            loadingEl.remove();
+            appendMsg("assistant", "⚠️ 暂无法准确查询该条件。请指定明确的<b>交易所、板块、审核阶段、注册省份、保荐机构或企业/行业关键词</b>。");
+            return;
+          }
+          intent = aiIntent;
+        }
+
+        const matched = filterRecordsByIntent(intent);
         loadingEl.remove();
-        if (!resp.ok || !data.ok) {
-          appendMsg("assistant", `⚠️ ${data.error || "AI 服务暂时不可用，请稍后再试。"}`);
-          chatHistory.pop();
+
+        if (!matched.length) {
+          appendMsg("assistant", "⚠️ 未查询到符合该条件的真实企业记录，请尝试放宽或更换查询条件。");
           return;
         }
-        const reply = data.reply || "（未返回有效内容）";
-        chatHistory.push({ role: "assistant", content: reply });
-        appendMsg("assistant", reply);
+
+        const condTags = [
+          intent.exchange !== "全部" ? intent.exchange : "",
+          intent.board !== "全部" ? intent.board : "",
+          intent.stage !== "全部" ? (intent.stage === "在审汇总" ? "在审" : intent.stage) : "",
+          intent.province !== "全部" ? intent.province : "",
+          intent.keyword ? `关键词:${intent.keyword}` : "",
+        ].filter(Boolean).join(" · ");
+
+        const previewRows = matched.slice(0, 15).map((r, i) => {
+          const sp = normalizeBrokerName((r.sponsors || []).join("、")) || "—";
+          return `<li><b>${i + 1}. ${escapeHtml(r.company)}</b><br><span style="color:#64748b;font-size:12px;">${escapeHtml(r.exchange)} · ${escapeHtml(r.board)} · ${escapeHtml(r.raw_status || r.stage)} · ${escapeHtml(r.province)} · ${escapeHtml(sp)}</span></li>`;
+        }).join("");
+
+        const moreHint = matched.length > 15 ? `<div style="color:#64748b;font-size:12px;margin-top:6px;">仅展示前 15 条，点击下方按钮可在列表中查看全部 <b>${matched.length}</b> 家企业。</div>` : "";
+        const html = `
+          <div>已为您精确匹配到 <b>${matched.length}</b> 家企业${condTags ? `（${escapeHtml(condTags)}）` : ""}：</div>
+          <ul style="margin:8px 0 4px;padding-left:18px;display:flex;flex-direction:column;gap:6px;">${previewRows}</ul>
+          ${moreHint}
+        `;
+        appendMsg("assistant", html, intent);
       } catch (err) {
         loadingEl.remove();
-        chatHistory.pop();
-        appendMsg("assistant", `⚠️ 无法连接 AI 透传接口（${err.message || "网络异常"}）。若为本地直接双击打开，请运行 \`python3 server.py\` 访问。`);
+        appendMsg("assistant", `⚠️ 查询异常（${escapeHtml(err.message || "未知错误")}），请稍后重试。`);
       } finally {
         isBusy = false;
         sendBtn.disabled = false;
@@ -4101,7 +4049,6 @@
     if (backdrop) backdrop.addEventListener("click", closeDrawer);
     if ($("ai-btn-clear")) {
       $("ai-btn-clear").addEventListener("click", () => {
-        chatHistory = [];
         msgBox.innerHTML = "";
         showWelcome();
       });
