@@ -6,12 +6,6 @@
 - **纯静态备份地址（GitHub Pages）**：https://gaohuatj.github.io/ipoflow/
 - **GitHub 仓库**：https://github.com/GaoHuaTJ/ipoflow
 
-### 🎬 产品功能演示与介绍视频
-
-https://github.com/GaoHuaTJ/ipoflow/releases/download/v1.0-media/ipoflow-intro.mp4
-
-> 若视频未自动加载播放，可直接点击下载或在线观看：[ipoflow-intro.mp4（高清原画）](https://github.com/GaoHuaTJ/ipoflow/releases/download/v1.0-media/ipoflow-intro.mp4)
-
 ---
 
 ## 一、工作总结与迭代历程
